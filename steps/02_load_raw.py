@@ -38,11 +38,10 @@ def load_raw_table(session, tname=None, s3dir=None, year=None, schema=None):
     sql_command = f"""COMMENT ON TABLE {tname} IS '{comment_text}';"""
     session.sql(sql_command).collect()
 
-# SNOWFLAKE ADVANTAGE: Warehouse elasticity (dynamic scaling)
+# HOL_WH is an Adaptive Warehouse: Snowflake scales compute automatically,
+# so the original WAREHOUSE_SIZE resize statements are not needed (or allowed).
 
 def load_all_raw_tables(session):
-    _ = session.sql("ALTER WAREHOUSE HOL_WH SET WAREHOUSE_SIZE = XLARGE WAIT_FOR_COMPLETION = TRUE").collect()
-
     for s3dir, data in TABLE_DICT.items():
         tnames = data['tables']
         schema = data['schema']
@@ -56,8 +55,6 @@ def load_all_raw_tables(session):
             else:
                 load_raw_table(session, tname=tname, s3dir=s3dir, schema=schema)
 
-    _ = session.sql("ALTER WAREHOUSE HOL_WH SET WAREHOUSE_SIZE = XSMALL").collect()
-
 def validate_raw_tables(session):
     # check column names from the inferred schema
     for tname in POS_TABLES:
@@ -67,9 +64,11 @@ def validate_raw_tables(session):
         print('{}: \n\t{}\n'.format(tname, session.table('RAW_CUSTOMER.{}'.format(tname)).columns))
 
 
-# For local debugging
 if __name__ == "__main__":
-    # Create a local Snowpark session
-    with Session.builder.getOrCreate() as session:
-        load_all_raw_tables(session)
-#        validate_raw_tables(session)
+    # Don't use a `with` block here: it closes the shared Workspace session on exit
+    session = Session.builder.getOrCreate()
+    session.use_role("HOL_ROLE")
+    session.use_warehouse("HOL_WH")
+    session.use_database("HOL_DB")
+    load_all_raw_tables(session)
+#    validate_raw_tables(session)
